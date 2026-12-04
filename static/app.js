@@ -8,7 +8,6 @@ function tab(n){[1,2,3].forEach(i=>{$("p"+i).hidden=i!==n;$("t"+i).setAttribute(
 $("t1").onclick=()=>tab(1);$("t2").onclick=()=>tab(2);$("t3").onclick=()=>tab(3);
 
 function setFiles(list){files=[...list].slice(0,3);$("flist").innerHTML=files.map(f=>`<span>${esc(f.name)}</span>`).join("")}
-$("drop").onclick=()=>$("file").click();
 $("drop").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("file").click()}};
 $("file").onchange=e=>setFiles(e.target.files);
 ["dragover","dragenter"].forEach(ev=>$("drop").addEventListener(ev,e=>{e.preventDefault();$("drop").classList.add("over")}));
@@ -399,5 +398,39 @@ $("who").textContent = "Browser beta";
 $("file").accept = ".bib,.txt";
 $("drop").textContent = "Drop up to 3 .bib or .txt files, or click to choose";
 $("quota").textContent = "Up to 100 references per file. DOI or reference lookup text is sent to Crossref.";
-const form = $("feedback")?.querySelector(".card");
-if (form) form.innerHTML = '<h2>Beta feedback</h2><p>Tell us what worked or report an issue. Feedback on GitHub is public.</p><a class="btn" href="https://github.com/Quratulainz/BibGuard/issues/new">Give feedback on GitHub</a>';
+
+const feedbackStars = $("stars");
+let feedbackRating = 0;
+for (let rating = 1; rating <= 5; rating++) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.setAttribute("role", "radio");
+  button.setAttribute("aria-label", rating + " out of 5 stars");
+  button.setAttribute("aria-checked", "false");
+  button.textContent = "★";
+  button.onclick = () => {
+    feedbackRating = rating;
+    [...feedbackStars.children].forEach((star, index) => {
+      star.setAttribute("aria-checked", String(index + 1 === rating));
+      star.style.color = index < rating ? "#a85000" : "";
+    });
+  };
+  feedbackStars.appendChild(button);
+}
+
+$("send").onclick = () => {
+  const message = $("fmsg").value.trim();
+  if (!message && !feedbackRating) {
+    say("m3", "Add a rating or write a message first.", "err");
+    return;
+  }
+  const type = $("kind").selectedOptions[0].textContent;
+  const draft = new URL("https://github.com/Quratulainz/BibGuard/issues/new");
+  draft.searchParams.set("title", "BibGuard beta " + type.toLowerCase());
+  draft.searchParams.set("body", [
+    "Type: " + type,
+    feedbackRating ? "Rating: " + feedbackRating + "/5" : "",
+    message,
+  ].filter(Boolean).join("\n\n"));
+  window.location.assign(draft.href);
+};
