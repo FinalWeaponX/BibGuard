@@ -4,6 +4,7 @@
 <title>BibGuard - Verify references, copy real citations</title>
 <meta name="description" content="Check BibTeX and reference lists against Crossref and OpenAlex. Catch fake, altered and retracted references. Copy citations in any style.">
 <link rel="stylesheet" href="./static/style.css?v=8">
+<style>#how, #feedback, #faq, #tool { scroll-margin-top: 6rem; }</style>
 <noscript><style>.rv{opacity:1;transform:none}</style></noscript>
 </head><body>
 <div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -20,7 +21,7 @@
  <div>
   <span class="eyebrow">Built for PhD students, researchers and analysts</span>
   <h1>Is that reference <span class="grad">real</span>? Find out in seconds.</h1>
-  <p class="lead">In this browser beta, check reference metadata against Crossref, review possible mismatches, and copy citations in supported styles.</p>
+  <p class="lead">Check reference metadata against Crossref and OpenAlex. Review possible mismatches, see available retraction flags, and copy citations in supported styles.</p>
   <div class="cta"><a class="btn" href="#tool">Check my references</a><a class="btn ghost" href="#how">How it works</a></div>
   <div class="stats"><div><b><span class="count" data-to="8">0</span>+</b><span>citation styles</span></div><div><b><span class="count" data-to="150">0</span></b><span>references per file</span></div><div><b><span class="count" data-to="2">0</span></b><span>open databases</span></div></div>
  </div>
@@ -65,16 +66,16 @@
   <div class="prog" id="prog" hidden><i></i></div>
 
   <div id="p1" class="pane">
-   <label class="drop" id="drop" for="file" tabindex="0" style="display:block">Drop up to 3 .bib or .txt files, or click to choose</label>
-   <input type="file" id="file" class="sr" accept=".bib,.txt" multiple>
+   <label class="drop" id="drop" for="file" tabindex="0" style="display:block">Drop up to 3 files here (.bib, .txt or a .pdf paper), or click to choose</label>
+   <input type="file" id="file" class="sr" accept=".bib,.txt,.bbl,.pdf" multiple>
    <div class="files" id="flist"></div>
    <textarea id="text" placeholder="Or paste BibTeX / a plain reference list here (one reference per line or blank-line separated)"></textarea>
-   <div class="row"><button class="go" id="run">Check references</button><span class="mute" id="quota">Up to 100 references per file. DOI or reference lookup text is sent to Crossref.</span></div>
+   <div class="row"><button class="go" id="run">Check references</button><span class="mute" id="quota">Up to 150 references per file. For a PDF we read its reference list.</span></div>
    <div class="msg" id="m1" role="status"></div>
   </div>
 
   <div id="p3" class="pane" hidden>
-   <p class="mute" style="margin-top:0">Search by title, authors or DOI. Records come from Crossref (publisher-registered data). Citations are built from those records, never guessed.</p>
+   <p class="mute" style="margin-top:0">Search by title, authors or DOI. Records come straight from Crossref (publisher-registered data) and OpenAlex. Citations are built from those records, never guessed.</p>
    <input type="text" id="sq" placeholder="e.g. Attention is all you need, or 10.1038/nature14539">
    <div class="row"><button class="go" id="run3">Search</button></div>
    <div class="msg" id="m5" role="status"></div><div id="sout"></div>
@@ -94,14 +95,14 @@
 <section id="how"><div class="wrap">
  <h2 class="rv">How it works</h2>
  <div class="grid3" style="margin-top:26px">
-  <div class="card step rv"><span class="n">1</span><h3>Upload or paste</h3><p class="mute">A .bib file, a .txt file, or a pasted reference list.</p></div>
-  <div class="card step rv"><span class="n">2</span><h3>We check every entry</h3><p class="mute">Title, authors, year and DOI are compared with Crossref. Retractions are flagged when Crossref reports them.</p></div>
-  <div class="card step rv"><span class="n">3</span><h3>Copy the real citation</h3><p class="mute">Open the paper, copy the citation in your style, or download corrected BibTeX and a separate review report.</p></div>
+  <div class="card step rv"><span class="n">1</span><h3>Upload or paste</h3><p class="mute">Upload a .bib or .txt file, or paste one reference per line. Then select Check references.</p></div>
+  <div class="card step rv"><span class="n">2</span><h3>We check every entry</h3><p class="mute">BibGuard looks up each reference in Crossref. Verified entries match the available metadata. Open Check details to review discrepancies, or retry later if a lookup is unavailable.</p></div>
+  <div class="card step rv"><span class="n">3</span><h3>Copy the real citation</h3><p class="mute">Open the publisher record, copy a citation, or download corrected BibTeX and the CSV review report. Check unresolved entries before citing them.</p></div>
  </div>
 </div></section>
 
 <section id="beta-info"><div class="wrap">
- <h2>Free beta</h2><p class="mute">Check up to 100 references per file. No account is needed.</p>
+ <h2>Free beta</h2><p class="mute">Check up to <span id="beta-limit">5</span> files per network per day. No account is needed.</p>
 </div></section>
 
 <section id="pricing" data-credit-only hidden><div class="wrap">
@@ -116,22 +117,22 @@
 <section id="feedback"><div class="wrap">
  <div class="card rv">
   <h2>Tell us what you think</h2>
-  <p class="mute" style="margin-top:0">Rate the tool, report a bug, suggest a feature, or contact us.</p>
+  <p class="mute" id="feedback-note" style="margin-top:0">Rate the tool or leave a message. Feedback opens as a public GitHub issue draft. Sign in and submit the draft on GitHub to send it.</p>
   <div class="stars" id="stars" role="radiogroup" aria-label="Rating"></div>
   <select id="kind" aria-label="Message type"><option value="review">Review</option><option value="suggestion">Suggestion for a new feature</option><option value="bug">Bug report</option><option value="contact">Contact</option></select>
   <textarea id="fmsg" maxlength="2000" placeholder="Your message"></textarea>
-  <input type="email" id="femail" placeholder="Email (optional, only if you want a reply)">
-  <div class="row"><button class="go" id="send">Send feedback</button></div>
+  
+  <div class="row"><button class="go" id="send">Continue to GitHub</button></div>
   <div class="msg" id="m3" role="status"></div>
  </div>
 </div></section>
 
 <section id="faq"><div class="wrap">
  <h2 class="rv">Questions</h2>
- <details class="faq rv"><summary>Why was my real reference marked "Not found"?</summary><p>Books, theses and some conference papers are missing from Crossref and OpenAlex. "Not found" means check manually, not fake.</p></details>
- <details class="faq rv"><summary>Is this the same as Scopus or Web of Science?</summary><p>No. BibGuard uses publisher-registered metadata from Crossref and OpenAlex. A Scopus badge appears only when the site owner has connected a Scopus key. Web of Science is not included.</p></details>
- <details class="faq rv"><summary>What happens to my files?</summary><p>Your browser reads the file. DOIs or search text are sent to Crossref for lookup.</p></details>
- <details class="faq rv"><summary>I forgot my password.</summary><p>Choose Log in, then "Forgot password?". We email you a link that works for one hour.</p></details>
+ <details class="faq rv"><summary>Why was my real reference marked "Not found"?</summary><p>Crossref coverage varies. Try the DOI or confirm the reference with the publisher.</p></details>
+ <details class="faq rv"><summary>Is this the same as Scopus or Web of Science?</summary><p>This browser beta uses Crossref metadata. Scopus and Web of Science coverage can be checked in those services.</p></details>
+ <details class="faq rv"><summary>What happens to my files?</summary><p>Your browser reads the uploaded file and sends DOIs or search text to Crossref. Review your message before publishing feedback on GitHub.</p></details>
+ <details class="faq rv"><summary>I forgot my password.</summary><p>This browser beta works without an account. Password reset is available in the hosted version when accounts and email are configured.</p></details>
 </div></section>
 </main>
 
@@ -167,5 +168,5 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <datalist id="cslnames"><option value="nature"><option value="science"><option value="cell"><option value="acm-sig-proceedings"><option value="elsevier-harvard"><option value="american-chemical-society"><option value="american-medical-association"><option value="springer-basic-author-date"><option value="chicago-fullnote-bibliography"><option value="ieee"><option value="apa"></datalist>
-<script src="./static/bibguard-pages.js?v=2"></script>
+<script src="./static/bibguard-pages.js?v=4"></script>
 </body></html>
