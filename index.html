@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BibGuard - Verify references, copy real citations</title>
-<meta name="description" content="Check BibTeX and reference lists against Crossref. Compare citation metadata and download corrected BibTeX.">
+<meta name="description" content="Check BibTeX and reference lists against Crossref and OpenAlex. Catch fake, altered and retracted references. Copy citations in any style.">
 <link rel="stylesheet" href="./static/style.css?v=8">
 <noscript><style>.rv{opacity:1;transform:none}</style></noscript>
 </head><body>
@@ -20,14 +20,14 @@
  <div>
   <span class="eyebrow">Built for PhD students, researchers and analysts</span>
   <h1>Is that reference <span class="grad">real</span>? Find out in seconds.</h1>
-  <p class="lead">Check reference metadata against Crossref. Review possible mismatches, see available retraction flags, and copy citations in supported styles.</p>
+  <p class="lead">In this browser beta, check reference metadata against Crossref, review possible mismatches, and copy citations in supported styles.</p>
   <div class="cta"><a class="btn" href="#tool">Check my references</a><a class="btn ghost" href="#how">How it works</a></div>
-  <div class="stats"><div><b><span class="count" data-to="8">0</span>+</b><span>citation styles</span></div><div><b><span class="count" data-to="100">0</span></b><span>references per file</span></div><div><b><span class="count" data-to="1">0</span></b><span>metadata source</span></div></div>
+  <div class="stats"><div><b><span class="count" data-to="8">0</span>+</b><span>citation styles</span></div><div><b><span class="count" data-to="150">0</span></b><span>references per file</span></div><div><b><span class="count" data-to="2">0</span></b><span>open databases</span></div></div>
  </div>
  <div class="stack" aria-hidden="true">
   <div class="sc"><span class="st o">VERIFIED</span><b>Deep learning</b><small>LeCun, Bengio, Hinton - Nature, 2015</small></div>
   <div class="sc"><span class="st w">CHECK DETAILS</span><b>Year differs</b><small>Your file says 2019, record says 2021</small></div>
-  <div class="sc"><span class="st b">NOT FOUND</span><b>Quantum Banana Networks</b><small>No clear Crossref match</small></div>
+  <div class="sc"><span class="st b">NOT FOUND</span><b>Quantum Banana Networks</b><small>No matching paper in any database</small></div>
  </div>
 </div></section>
 
@@ -35,16 +35,20 @@
  <div class="sl" id="sl" aria-roledescription="carousel" aria-label="What BibGuard does">
   <div class="track" id="track">
    <article class="slide act"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5L15.5 9.5"/></svg></div>
-    <div><h3>Check reference metadata</h3><p>Compare BibTeX metadata with registry records. Review plain-text matches before citing them.</p></div>
+    <div><h3>Catch fake references</h3><p>Compare BibTeX metadata with registry records. Review plain-text or PDF matches before citing them.</p></div>
     <div class="mini"><div>Smith 2020 - Verified</div><div>Doe 2021 - Not found</div><div>Lee 2019 - DOI belongs to another paper</div></div></article>
-   
+   <article class="slide"><div class="ic"><svg viewBox="0 0 24 24"><path d="M7 7h10M13 3l4 4-4 4M17 17H7M11 13l-4 4 4 4"/></svg></div>
+    <div><h3>See what AI changed</h3><p>Upload your original and the AI-edited .bib. We list every changed author, year, title and DOI.</p></div>
+    <div class="mini"><div>year: <del>2018</del> <ins>2020</ins></div><div>author: <del>Khan, A</del> <ins>Kahn, A</ins></div><div>doi: <del>10.1/a</del> <ins>10.1/b</ins></div></div></article>
    <article class="slide"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg></div>
     <div><h3>Retraction alerts</h3><p>Do not cite withdrawn work by accident. Retracted papers get a red badge.</p></div>
     <div class="mini"><div>Paper A - Verified</div><div>Paper B - <b style="color:var(--bad)">RETRACTED</b></div></div></article>
    <article class="slide"><div class="ic"><svg viewBox="0 0 24 24"><path d="M7 7h4v4c0 3-1 5-4 6M15 7h4v4c0 3-1 5-4 6"/></svg></div>
     <div><h3>Copy citations in any style</h3><p>IEEE, APA, Harvard, MLA, Chicago, Vancouver, BibTeX, RIS, or any CSL style such as Nature or ACM.</p></div>
     <div class="mini"><div>[1] Y. LeCun et al., "Deep learning," Nature, 2015.</div><div>LeCun, Y. et al. (2015) Deep learning. Nature.</div></div></article>
-   
+   <article class="slide"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 21l5-3 5 3-1.5-7.5"/></svg></div>
+    <div><h3>Optional Scopus badge</h3><p>When the site owner connects a Scopus key, each paper shows whether Scopus indexes it.</p></div>
+    <div class="mini"><div>Indexed in Scopus</div><div>Open paper link on every record</div></div></article>
   </div>
   <button class="sbtn l" id="sprev" aria-label="Previous slide">&#8249;</button><button class="sbtn r" id="snext" aria-label="Next slide">&#8250;</button>
   <div class="dots" id="dots"></div>
@@ -61,16 +65,16 @@
   <div class="prog" id="prog" hidden><i></i></div>
 
   <div id="p1" class="pane">
-   <div class="drop" id="drop" tabindex="0" role="button">Drop up to 3 files here (.bib, .txt or a .pdf paper), or click to choose</div>
-   <input type="file" id="file" class="sr" accept=".bib,.txt,.bbl,.pdf" multiple>
+   <label class="drop" id="drop" for="file" tabindex="0" style="display:block">Drop up to 3 .bib or .txt files, or click to choose</label>
+   <input type="file" id="file" class="sr" accept=".bib,.txt" multiple>
    <div class="files" id="flist"></div>
    <textarea id="text" placeholder="Or paste BibTeX / a plain reference list here (one reference per line or blank-line separated)"></textarea>
-   <div class="row"><button class="go" id="run">Check references</button><span class="mute" id="quota">Up to 150 references per file. For a PDF we read its reference list.</span></div>
+   <div class="row"><button class="go" id="run">Check references</button><span class="mute" id="quota">Up to 100 references per file. DOI or reference lookup text is sent to Crossref.</span></div>
    <div class="msg" id="m1" role="status"></div>
   </div>
 
   <div id="p3" class="pane" hidden>
-   <p class="mute" style="margin-top:0">Search by title, authors or DOI. Records come straight from Crossref (publisher-registered data) and OpenAlex. Citations are built from those records, never guessed.</p>
+   <p class="mute" style="margin-top:0">Search by title, authors or DOI. Records come from Crossref (publisher-registered data). Citations are built from those records, never guessed.</p>
    <input type="text" id="sq" placeholder="e.g. Attention is all you need, or 10.1038/nature14539">
    <div class="row"><button class="go" id="run3">Search</button></div>
    <div class="msg" id="m5" role="status"></div><div id="sout"></div>
@@ -90,7 +94,7 @@
 <section id="how"><div class="wrap">
  <h2 class="rv">How it works</h2>
  <div class="grid3" style="margin-top:26px">
-  <div class="card step rv"><span class="n">1</span><h3>Upload or paste</h3><p class="mute">Upload a .bib or .txt file, or paste one reference per line.</p></div>
+  <div class="card step rv"><span class="n">1</span><h3>Upload or paste</h3><p class="mute">A .bib file, a .txt file, or a pasted reference list.</p></div>
   <div class="card step rv"><span class="n">2</span><h3>We check every entry</h3><p class="mute">Title, authors, year and DOI are compared with Crossref. Retractions are flagged when Crossref reports them.</p></div>
   <div class="card step rv"><span class="n">3</span><h3>Copy the real citation</h3><p class="mute">Open the paper, copy the citation in your style, or download corrected BibTeX and a separate review report.</p></div>
  </div>
@@ -124,10 +128,10 @@
 
 <section id="faq"><div class="wrap">
  <h2 class="rv">Questions</h2>
- <details class="faq rv"><summary>Why was my real reference marked "Not found"?</summary><p>Books, theses and some conference papers are missing from Crossref. "Not found" means check manually, not fake.</p></details>
- <details class="faq rv"><summary>Is this the same as Scopus or Web of Science?</summary><p>No. BibGuard uses publisher-registered metadata from Crossref. Scopus and Web of Science indexing are outside this browser beta.</p></details>
- <details class="faq rv"><summary>What happens to my files?</summary><p>Files are read in your browser. DOIs or search text are sent to Crossref for lookup.</p></details>
- 
+ <details class="faq rv"><summary>Why was my real reference marked "Not found"?</summary><p>Books, theses and some conference papers are missing from Crossref and OpenAlex. "Not found" means check manually, not fake.</p></details>
+ <details class="faq rv"><summary>Is this the same as Scopus or Web of Science?</summary><p>No. BibGuard uses publisher-registered metadata from Crossref and OpenAlex. A Scopus badge appears only when the site owner has connected a Scopus key. Web of Science is not included.</p></details>
+ <details class="faq rv"><summary>What happens to my files?</summary><p>Your browser reads the file. DOIs or search text are sent to Crossref for lookup.</p></details>
+ <details class="faq rv"><summary>I forgot my password.</summary><p>Choose Log in, then "Forgot password?". We email you a link that works for one hour.</p></details>
 </div></section>
 </main>
 
@@ -163,5 +167,5 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <datalist id="cslnames"><option value="nature"><option value="science"><option value="cell"><option value="acm-sig-proceedings"><option value="elsevier-harvard"><option value="american-chemical-society"><option value="american-medical-association"><option value="springer-basic-author-date"><option value="chicago-fullnote-bibliography"><option value="ieee"><option value="apa"></datalist>
-<script src="./static/bibguard-pages.js?v=1"></script>
+<script src="./static/bibguard-pages.js?v=2"></script>
 </body></html>
