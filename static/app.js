@@ -17,40 +17,233 @@ $("drop").addEventListener("drop",e=>setFiles(e.dataTransfer.files));
 
 function say(id,t,cls){const m=$(id);m.textContent=t;m.className="msg "+(cls||"")}
 
-async function responseJson(r){
-  try{return await r.json()}catch(e){
-    throw new Error(r.status===413?"This upload exceeds the file size limit.":"BibGuard could not read the server response. Please try again.");
+const CROSSREF = "https://api.crossref.org/works";
+const DOI_PATTERN = /10\.\d{4,9}\/[^\s<>{}"]+/i;
+const normalize = value => String(value ?? "").normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const cleanDoi = value => (String(value ?? "").match(DOI_PATTERN)?.[0] || "").replace(/[.,;]+$/, "");
+const resultCache = new Map();
+
+function bibFields(body) {
+  const pieces = [];
+  let start = 0, depth = 0, quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    const char = body[i];
+    if (char === "\\") { i++; continue; }
+    if (char === '"' && depth === 0) quoted = !quoted;
+    if (!quoted && char === "{") depth++;
+    if (!quoted && char === "}") depth--;
+    if (!quoted && depth === 0 && char === ",") {
+      pieces.push(body.slice(start, i).trim());
+      start = i + 1;
+    }
   }
+  pieces.push(body.slice(start).trim());
+  return pieces.filter(Boolean).map(piece => {
+    const field = /^([\w-]+)\s*=\s*([\s\S]+)$/.exec(piece);
+    if (!field) return {piece};
+    const value = field[2].trim();
+    return {piece, name: field[1].toLowerCase(), value: value.replace(/^\{([\s\S]*)\}$|^"([\s\S]*)"$/g, "$1$2")};
+  });
 }
 
-async function waitForCheck(id){
-  for(let attempt=0;attempt<600;attempt++){
-    await new Promise(resolve=>setTimeout(resolve,1500));
-    let response;
-    try{response=await fetch("/api/verify-jobs/"+encodeURIComponent(id))}
-    catch(e){say("m1","Connection interrupted. Reconnecting to the running check...");continue}
-    const job=await responseJson(response);
-    if(!response.ok)throw new Error(job.error||"The check could not be completed.");
-    if(job.status==="complete")return job;
-    say("m1",`Checking references… ${job.done} of ${job.total} completed.`);
+function parseReferences(text) {
+  const entries = [];
+  const start = /@(\w+)\s*([({])/g;
+  for (let match; (match = start.exec(text));) {
+    const type = match[1].toLowerCase(), closing = match[2] === "{" ? "}" : ")";
+    const bodyStart = start.lastIndex;
+    let depth = 0, quoted = false, end = bodyStart;
+    for (; end < text.length; end++) {
+      const char = text[end];
+      if (char === "\\") { end++; continue; }
+      if (char === '"' && depth === 0) quoted = !quoted;
+      if (quoted) continue;
+      if (depth === 0 && char === closing) break;
+      if (char === "{") depth++;
+      if (char === "}") depth--;
+    }
+    if (end >= text.length) throw new Error("A BibTeX entry has no closing brace or parenthesis.");
+    start.lastIndex = end + 1;
+    if (["comment", "string", "preamble"].includes(type)) continue;
+    const body = text.slice(bodyStart, end), comma = body.indexOf(",");
+    if (comma < 0) throw new Error("A BibTeX entry is missing its citation key separator.");
+    const fields = bibFields(body.slice(comma + 1));
+    entries.push({
+      type, key: body.slice(0, comma).trim(), fields, start: match.index, end: end + 1,
+      header: text.slice(match.index, bodyStart + comma + 1), closing,
+      values: Object.fromEntries(fields.filter(field => field.name).map(field => [field.name, field.value])),
+    });
   }
-  throw new Error("The check is taking longer than expected. Try a smaller batch.");
+  if (entries.length) return entries;
+  return text.trim().split(/\n+/).map(line => line.trim()).filter(Boolean)
+    .map((raw, index) => ({key: "reference" + (index + 1), raw, values: {}}));
 }
 
-$("run").onclick=async()=>{
-  const fd=new FormData();files.forEach(f=>fd.append("files",f));fd.append("text",$("text").value);
-  fd.append("background","1");
-  if(!files.length&&!$("text").value.trim())return say("m1","Add a file or paste references first.","err");
-  $("run").disabled=true;prog(true);say("m1","Preparing your reference check…");$("out").innerHTML="";
-  try{
-    const r=await fetch("/api/verify",{method:"POST",body:fd}),j=await responseJson(r);
-    if(!r.ok){if(r.status===402||j.pay)openPay(j.error);throw new Error(j.error||"Something went wrong")}
-    const result=r.status===202?await waitForCheck(j.job):j;
-    data=result.files;filter="all";render();
-    say("m1",`Done. File checks left${result.beta?" today":""}: ${result.left}.`,"good");
-    me();
-  }catch(e){say("m1",e.message,"err")}
-  finally{$("run").disabled=false;prog(false)}
+async function crossref(path) {
+  if (resultCache.has(path)) return resultCache.get(path);
+  const response = await fetch(CROSSREF + path, {signal: AbortSignal.timeout(15000)});
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Crossref HTTP " + response.status);
+  const payload = await response.json();
+  if (!payload.message) throw new Error("Crossref returned no metadata.");
+  if (resultCache.size >= 300) resultCache.delete(resultCache.keys().next().value);
+  resultCache.set(path, payload.message);
+  return payload.message;
+}
+
+function crossrefRecord(record) {
+  if (!record?.title?.[0]) return null;
+  const doi = record.DOI || "";
+  const year = (record.volume ? record["published-print"] : null)?.["date-parts"]?.[0]?.[0]
+    || record.issued?.["date-parts"]?.[0]?.[0];
+  const authors = (record.author || []).map(author => [author.family || author.name || "", author.given || ""]);
+  return {
+    src: "Crossref", title: record.title[0], doi, link: doi ? "https://doi.org/" + doi : record.URL,
+    year: year ? String(year) : "", venue: record["container-title"]?.[0] || "", type: record.type,
+    volume: String(record.volume || ""), issue: String(record.issue || ""), pages: String(record.page || ""),
+    authors_list: authors, authors: authors.map(([family, given]) => [given, family].filter(Boolean).join(" ")).join(", "),
+    retracted: (record["updated-by"] || []).some(update => /retract/i.test(update.type || ""))
+      || /^retract(?:ed|ion)\b/i.test(record.title[0]),
+  };
+}
+
+async function searchRecords(query) {
+  const doi = cleanDoi(query);
+  if (doi && normalize(query) === normalize(doi) || /^https?:\/\/(?:dx\.)?doi\.org\//i.test(query)) {
+    const match = crossrefRecord(await crossref("/" + encodeURIComponent(doi)));
+    return match ? [match] : [];
+  }
+  const params = new URLSearchParams({"query.bibliographic": query.slice(0, 500), rows: "5"});
+  return ((await crossref("?" + params))?.items || []).map(crossrefRecord).filter(Boolean);
+}
+
+const familyNames = value => (value || "").split(/\s+and\s+/i)
+  .filter(name => name.trim()).map(name => normalize(name.includes(",") ? name.split(",")[0] : name.trim().split(/\s+/).at(-1)));
+
+async function checkEntry(entry) {
+  const v = entry.values, title = v.title || entry.raw || "";
+  const doi = cleanDoi(v.doi || v.url || entry.raw);
+  const result = {key: entry.key, title: title || doi, status: "not_found", issues: [], corrected_fields: []};
+  const authors = familyNames(v.author).join(",");
+  const exact = record => Boolean(v.title) && normalize(v.title) === normalize(record.title);
+  try {
+    const byDoi = doi ? crossrefRecord(await crossref("/" + encodeURIComponent(doi))) : null;
+    const records = byDoi ? [byDoi] : title ? await searchRecords(title) : [];
+    const candidates = records.filter(record => exact(record) ||
+      (entry.raw && normalize(record.title).length > 15 && normalize(entry.raw).includes(normalize(record.title))));
+    const match = byDoi || (candidates.length === 1 ? candidates[0] : null);
+    if (!match) {
+      result.issues.push(candidates.length > 1 ? "Multiple matching titles. Confirm the DOI."
+        : !title && !doi ? "No title or DOI supplied." : "No clear Crossref match. Review this citation manually.");
+      return result;
+    }
+    Object.assign(result, {match, retracted: match.retracted});
+    const sameAuthors = Boolean(authors) && authors === match.authors_list.map(([family]) => normalize(family)).join(",");
+    const sameDoi = Boolean(doi) && doi.toLowerCase() === match.doi.toLowerCase();
+    if (entry.raw || !v.title) {
+      result.status = "found";
+      result.issues.push("Record found. Review the original citation details before using it.");
+      return result;
+    }
+    const issueField = v.issue && !v.number ? "issue" : "number";
+    const venueField = entry.type === "article" ? "journal"
+      : ["inproceedings", "incollection"].includes(entry.type) ? "booktitle" : null;
+    const fields = {year: match.year, doi: match.doi, volume: match.volume, pages: match.pages.replace(/(?<=\d)[–—-](?=\d)/g, "--"),
+      [issueField]: match.issue, ...(venueField ? {[venueField]: match.venue} : {})};
+    for (const [field, value] of Object.entries(fields)) {
+      if (v[field] && !value) result.issues.push(field + " is missing from the Crossref record.");
+      else if (v[field] && value && normalize(v[field]) !== normalize(value)) result.issues.push(field + " differs from Crossref.");
+    }
+    if (!exact(match)) result.issues.push("Title differs from Crossref.");
+    if (!sameAuthors) result.issues.push("Author list needs review.");
+    if (!v.year || !match.year) result.issues.push("Publication year could not be confirmed.");
+    if (doi && !sameDoi && !v.doi) result.issues.push("The DOI in the supplied URL differs.");
+    result.status = result.issues.length || match.retracted ? "partial" : "verified";
+    const safeFields = entry.fields.every(field => field.name && !field.piece.includes("#"))
+      && new Set(entry.fields.map(field => field.name)).size === entry.fields.length;
+    if (safeFields && exact(match) && (sameDoi || (!doi && sameAuthors)) && !match.retracted) {
+      result.updates = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+        value && normalize(v[key]) !== normalize(value)));
+      result.corrected_fields = Object.keys(result.updates);
+    }
+  } catch (error) {
+    result.status = "unavailable";
+    result.issues.push(error.message || "Crossref lookup failed.");
+  }
+  return result;
+}
+
+function correctedFile(text, entries, results) {
+  if (entries[0]?.raw) return results.map((result, index) => {
+    const entry = entries[index], match = result.match;
+    return match && !match.retracted && cleanDoi(entry.raw).toLowerCase() === match.doi.toLowerCase()
+      && (normalize(entry.raw) === normalize(match.doi) || normalize(entry.raw) === normalize("https://doi.org/" + match.doi)
+          || normalize(entry.raw).includes(normalize(match.title)))
+      ? STYLES.bibtex(match).replace(/^(@\w+\{)[^,]+,/, "$1" + entry.key + ",")
+      : "% Review: " + entry.raw;
+  }).join("\n\n");
+  let output = "", offset = 0;
+  for (const [index, entry] of entries.entries()) {
+    const updates = results[index].updates;
+    if (!updates || !Object.keys(updates).length) continue;
+    output += text.slice(offset, entry.start);
+    const fields = new Map(entry.fields.map(field => [field.name, field.piece]));
+    for (const [key, value] of Object.entries(updates)) {
+      const escaped = value.replace(/[\\{}%&#]/g, char => char === "\\" ? "\\textbackslash{}" : "\\" + char);
+      fields.set(key, key + " = {" + escaped + "}");
+    }
+    output += entry.header + "\n  " + [...fields.values()].join(",\n  ") + "\n" + entry.closing;
+    offset = entry.end;
+  }
+  return output + text.slice(offset);
+}
+
+$("run").onclick = async () => {
+  const pasted = $("text").value.trim();
+  if (!files.length && !pasted) return say("m1", "Upload a .bib or .txt file, or paste references.", "err");
+  $("run").disabled = true;
+  prog(true);
+  $("out").innerHTML = "";
+  try {
+    if (files.some(file => !/\.(bib|txt)$/i.test(file.name))) throw new Error("The browser beta supports .bib and .txt files.");
+    if (files.some(file => file.size > 2 * 1024 * 1024)) throw new Error("Use files smaller than 2 MB.");
+    const sources = await Promise.all(files.map(async file => ({name: file.name, text: await file.text()})));
+    if (pasted) sources.push({name: "pasted-references", text: pasted});
+    data = [];
+    for (const source of sources) {
+      const all = parseReferences(source.text);
+      if (!all.length) throw new Error("No references found in " + source.name);
+      const entries = all.slice(0, 100), results = new Array(entries.length);
+      let next = 0, done = 0;
+      say("m1", source.name + " · 0 of " + entries.length + " checked");
+      await Promise.all(Array.from({length: Math.min(2, entries.length)}, async () => {
+        while (next < entries.length) {
+          const index = next++;
+          results[index] = await checkEntry(entries[index]);
+          say("m1", source.name + " · " + ++done + " of " + entries.length + " checked");
+        }
+      }));
+      const count = status => results.filter(result => result.status === status).length;
+      data.push({name: source.name, entries: results, total: entries.length,
+        note: all.length > entries.length ? "Only the first 100 references were checked." : "",
+        verified: count("verified"), partial: count("partial"), found: count("found"),
+        not_found: count("not_found"), unavailable: count("unavailable"),
+        retracted: results.filter(result => result.retracted).length,
+        corrected_count: results.filter(result => result.corrected_fields.length).length,
+        review_count: results.filter(result => result.status !== "verified").length + all.length - entries.length,
+        corrected_bib: correctedFile(source.text, entries, results)});
+    }
+    filter = "all";
+    render();
+    const resolved = data.some(file => file.total > file.unavailable);
+    say("m1", resolved ? "Check complete. Review flagged references before citing." : "Crossref lookups were unavailable. Try again later.", resolved ? "good" : "err");
+    if (resolved) window.gtag?.("event", "check_completed");
+  } catch (error) {
+    say("m1", error.message, "err");
+  } finally {
+    $("run").disabled = false;
+    prog(false);
+  }
 };
 
 function paperLink(m){
@@ -90,19 +283,6 @@ function bindCsv(){document.querySelectorAll("[data-csv]").forEach(b=>b.onclick=
       [e.key,e.title,e.status,e.retracted?"yes":"no",e.issues.join(" | "),e.match?.title,e.match?.authors,e.match?.year,e.match?.venue,e.match?.doi,e.match?.link,e.match?.src,e.lookup_details?.join("; "),e.retraction_check,e.corrected_fields?.join(", "),e.corrected_status]));
     const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv"}));
     a.download="report_"+f.name.replace(/\.\w+$/,"")+".csv";a.click();});}
-$("run2").onclick=async()=>{
-  if(!$("fa").files[0]||!$("fb").files[0])return say("m2","Choose both files.","err");
-  const fd=new FormData();fd.append("original",$("fa").files[0]);fd.append("modified",$("fb").files[0]);
-  prog(true);say("m2","Comparing...");
-  try{
-    const r=await fetch("/api/diff",{method:"POST",body:fd}),j=await r.json();
-    if(!r.ok)throw new Error(j.error);
-    say("m2",`${j.checked} entries compared. ${j.changed} entries were changed.`,j.changed?"err":"good");
-    $("diffout").innerHTML=j.changes.length?`<table><tr><th>Key<th>Field<th>Original<th>After AI</tr>${j.changes.map(c=>`<tr><td>${esc(c.key)}<td>${esc(c.field)}<td><del>${esc(c.old)}</del><td><ins>${esc(c.new)}</ins></tr>`).join("")}</table>`:"";
-  }catch(e){say("m2",e.message,"err")}
-  prog(false);
-};
-
 /*FMT*/
 const ini=g=>(g||"").split(/[\s.]+/).filter(Boolean).map(p=>p.split("-").map(x=>x[0].toUpperCase()+".").join("-")).join(" ");
 const AU=m=>(m.authors_list||[]).filter(a=>a[0]);
@@ -158,15 +338,11 @@ function citeHtml(m){MS[++mid]=m;return `<details class="cite" data-m="${mid}"><
 async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const x=document.createElement("textarea");x.value=t;document.body.appendChild(x);x.select();let ok=false;try{ok=document.execCommand("copy")}catch(_){}x.remove();return ok}}
 function buildCite(d){
   const m=MS[d.dataset.m],b=d.querySelector(".cbody");
-  b.innerHTML=`<select aria-label="Citation style">${Object.entries(STYLE_NAMES).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}<option value="csl">Other style (any CSL name)</option></select>
-  <span class="cslbox" hidden><input list="cslnames" placeholder="e.g. nature" aria-label="CSL style name"><button class="chip get" type="button">Get</button></span>
+  b.innerHTML=`<select aria-label="Citation style">${Object.entries(STYLE_NAMES).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select>
   <button class="chip copy" type="button">Copy</button><span class="mute note"></span><div class="ctext" aria-live="polite"></div>`;
-  const sel=b.querySelector("select"),out=b.querySelector(".ctext"),note=b.querySelector(".note"),box=b.querySelector(".cslbox");
-  const show=()=>{note.textContent="";box.hidden=sel.value!=="csl";out.textContent=sel.value==="csl"?"Type a CSL style name (Nature, ACM, Elsevier, ACS, AMA, Springer...) and press Get.":STYLES[sel.value](m)};
+  const sel=b.querySelector("select"),out=b.querySelector(".ctext"),note=b.querySelector(".note");
+  const show=()=>{note.textContent="";out.textContent=STYLES[sel.value](m)};
   sel.onchange=show;show();
-  b.querySelector(".get").onclick=async()=>{
-    const st=box.querySelector("input").value.trim().toLowerCase();if(!m.doi){out.textContent="Other styles need a DOI, and this record has none. Use one of the built-in styles.";return}
-    out.textContent="Loading...";try{const r=await fetch(`/api/cite?doi=${encodeURIComponent(m.doi)}&style=${encodeURIComponent(st)}`),j=await r.json();out.textContent=r.ok?j.citation:j.error}catch(e){out.textContent="Network error."}};
   b.querySelector(".copy").onclick=async e=>{const ok=await copyText(out.textContent);note.textContent=ok?"Copied!":"Copy failed, select the text manually.";};
 }
 async function bulk(fi){
@@ -182,7 +358,7 @@ $("run3").onclick=async()=>{
   const q=$("sq").value.trim();if(q.length<4)return say("m5","Type a title, authors or DOI.","err");
   prog(true);say("m5","Searching...");$("sout").innerHTML="";
   try{
-    const r=await fetch("/api/search?q="+encodeURIComponent(q)),j=await r.json();if(!r.ok)throw new Error(j.error);
+    const j={results:await searchRecords(q)};
     say("m5",j.results.length?`${j.results.length} record(s) found.`:"No records found. Try fewer words, or the DOI.",j.results.length?"good":"err");
     $("sout").innerHTML=j.results.map(m=>`<div class="ref found"><span class="tag verified">Found in ${esc(m.src)}</span>${m.retracted?'<span class="tag ret">RETRACTED</span>':""}
       <b>${esc(m.title)}</b><div class="match">${esc(m.authors_list.slice(0,6).map(a=>(a[1]+" "+a[0]).trim()).join(", "))}${m.authors_list.length>6?" et al.":""} (${esc(m.year)}). ${esc(m.venue)}
@@ -192,128 +368,7 @@ $("run3").onclick=async()=>{
 };
 $("sq").onkeydown=e=>{if(e.key==="Enter")$("run3").click()};
 
-let ME={},mode="login";
-const RESET_TOKEN=new URLSearchParams(location.search).get("reset");
-const money=(v,cur)=>{try{return new Intl.NumberFormat(undefined,{style:"currency",currency:cur||ME.currency||"USD"}).format(v)}catch(e){return (cur||"")+" "+v}};
-function toast(t){const e=$("toast");e.textContent=t;e.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("show"),3500)}
 function prog(on){$("prog").hidden=!on}
-document.querySelectorAll("dialog").forEach(d=>d.addEventListener("click",e=>{if(e.target===d)d.close()}));
-document.addEventListener("click",e=>{const c=e.target.closest("[data-close]");if(c)c.closest("dialog").close()});
-
-async function me(){
-  ME=await (await fetch("/api/me")).json();
-  document.querySelectorAll("[data-credit-only]").forEach(e=>e.hidden=!ME.credits_enabled);
-  $("beta-info").hidden=ME.credits_enabled;
-  $("beta-link").hidden=ME.credits_enabled;
-  $("beta-limit").textContent=ME.guest_limit;
-  $("who").textContent=!ME.credits_enabled?`Free beta: ${ME.left} left today`:ME.user?`${ME.left} file${ME.left===1?"":"s"} left`:`Guest: ${ME.left} of ${ME.guest_limit} left today`;
-  $("authbtn").hidden=!!ME.user;$("accbtn").hidden=!ME.user;
-  document.querySelectorAll(".pfree").forEach(e=>e.textContent=ME.free_total);document.querySelectorAll(".pguest").forEach(e=>e.textContent=ME.guest_limit);
-  initGoogle();
-  $("ppackf").textContent=$("payf").textContent=ME.pack_files;$("ppackp").textContent=$("payp").textContent=money(ME.pack_price);
-}
-/* ----- login / sign up / forgot / reset / email code ----- */
-let pendingEmail="",coolT=null;
-const TITLES={login:"Welcome back",signup:"Create your free account",forgot:"Reset your password",reset:"Choose a new password",verify:"Verify your email"};
-const BTN={login:"Log in",signup:"Create account",forgot:"Send reset link",reset:"Save new password",verify:"Verify"};
-const JSONH={"Content-Type":"application/json"};
-function cooldown(sec){clearInterval(coolT);const b=$("resend");let s=sec;const tick=()=>{b.textContent=s>0?`Resend code (${s}s)`:"Resend code";b.disabled=s>0;if(s--<=0)clearInterval(coolT)};tick();coolT=setInterval(tick,1000)}
-function setMode(m){
-  mode=m;$("atitle").textContent=TITLES[m];$("asubmit").textContent=BTN[m];
-  $("fEmail").hidden=m==="reset"||m==="verify";$("fPw").hidden=m==="forgot"||m==="verify";$("fCode").hidden=m!=="verify";
-  $("apw").placeholder=m==="reset"?"New password (8+ characters)":"Password (8+ characters)";$("apw").autocomplete=m==="login"?"current-password":"new-password";
-  document.querySelectorAll("[data-show]").forEach(el=>el.hidden=!el.dataset.show.split(" ").includes(m));$("gwrap").hidden=!(ME.google_client_id&&(m==="login"||m==="signup"));say("m4","");
-  if(m==="verify"){$("codehelp").textContent=`We sent a 4-digit code to ${pendingEmail}. It expires in 10 minutes. Check your spam folder too.`;$("acode").value="";setTimeout(()=>$("acode").focus(),60);cooldown(60)}
-}
-function openAuth(m,msg){setMode(m);if(msg)say("m4",msg);if(!$("authdlg").open)$("authdlg").showModal();renderG()}
-document.addEventListener("click",e=>{const g=e.target.closest("[data-go]");if(g)setMode(g.dataset.go);const o=e.target.closest("[data-open]");if(o)openAuth(o.dataset.open)});
-$("authbtn").onclick=()=>openAuth("login");
-$("acode").oninput=e=>{e.target.value=e.target.value.replace(/\D/g,"").slice(0,4);if(e.target.value.length===4)$("asubmit").click()};
-$("asubmit").onclick=async()=>{
-  if($("asubmit").disabled)return;
-  const path={login:"/api/login",signup:"/api/register",forgot:"/api/forgot",reset:"/api/reset",verify:"/api/verify-email"}[mode];
-  const body={email:mode==="verify"?pendingEmail:$("aemail").value.trim(),password:$("apw").value};
-  if(mode==="reset")body.token=RESET_TOKEN;if(mode==="verify")body.code=$("acode").value;
-  $("asubmit").disabled=true;
-  try{
-    const r=await fetch(path,{method:"POST",headers:JSONH,body:JSON.stringify(body)}),j=await r.json();
-    if(r.status===403&&j.needs_verify){pendingEmail=j.email;setMode("verify");say("m4",j.note||j.error);return}
-    if(!r.ok)throw new Error(j.error);
-    if(mode==="signup"){pendingEmail=j.email;setMode("verify");if(j.note)say("m4",j.note,"good")}
-    else if(mode==="forgot")say("m4",j.message,"good");
-    else if(mode==="reset"){history.replaceState(null,"",location.pathname);setMode("login");say("m4","Password changed. You can log in now.","good")}
-    else{$("authdlg").close();$("apw").value="";await me();toast(mode==="verify"?`Email verified.`:"Logged in.")}
-  }catch(e){say("m4",e.message,"err")}
-  finally{$("asubmit").disabled=false}
-};
-$("resend").onclick=async()=>{
-  try{const r=await fetch("/api/resend-code",{method:"POST",headers:JSONH,body:JSON.stringify({email:pendingEmail})}),j=await r.json();
-    if(!r.ok)throw new Error(j.error);say("m4",j.note||"A new code was sent.","good");cooldown(60)}catch(e){say("m4",e.message,"err")}
-};
-[$("aemail"),$("apw")].forEach(i=>i.onkeydown=e=>{if(e.key==="Enter")$("asubmit").click()});
-/* ----- Continue with Google (Google proves the email is real) ----- */
-let gLoaded=false;
-function initGoogle(){
-  if(!ME.google_client_id||gLoaded)return;gLoaded=true;
-  const s=document.createElement("script");s.src="https://accounts.google.com/gsi/client";s.async=true;
-  s.onload=()=>{google.accounts.id.initialize({client_id:ME.google_client_id,callback:onGoogle});renderG()};
-  s.onerror=()=>{gLoaded=false;$("gwrap").hidden=true};document.head.appendChild(s);
-}
-function renderG(){
-  if(!(window.google&&google.accounts&&google.accounts.id)||$("gbtn").dataset.r)return;
-  $("gbtn").dataset.r=1;google.accounts.id.renderButton($("gbtn"),{theme:"outline",size:"large",text:"continue_with",width:280});
-}
-async function onGoogle(resp){
-  try{
-    const r=await fetch("/api/google-login",{method:"POST",headers:JSONH,body:JSON.stringify({credential:resp.credential})}),j=await r.json();
-    if(!r.ok)throw new Error(j.error);$("authdlg").close();await me();toast(`Signed in with Google. You have ${ME.left} files.`);
-  }catch(e){say("m4",e.message,"err")}
-}
-/* ----- account ----- */
-$("accbtn").onclick=async()=>{
-  try{
-    const r=await fetch("/api/account"),j=await r.json();if(!r.ok)throw new Error(j.error);
-    $("acc").innerHTML=`<span>Email</span><span>${esc(j.email)}</span>${ME.credits_enabled?`<span>Free files left</span><span>${j.free_left}</span><span>Paid credits</span><span>${j.credits}</span>`:""}<span>Joined</span><span>${esc(j.created)}</span><span>Last login</span><span>${esc(j.last_login||"-")}</span>`;
-    $("pays").innerHTML=j.payments.length?`<table>${j.payments.map(p=>`<tr><td>${esc(p.ts)}<td>+${p.files} files<td>${p.amount?money(p.amount,p.cur):"Gift"}</tr>`).join("")}</table>`:"None yet.";
-    say("m6","");$("accdlg").showModal();
-  }catch(e){toast(e.message)}
-};
-$("outbtn").onclick=async()=>{await fetch("/api/logout",{method:"POST"});$("accdlg").close();await me();toast("Logged out.")};
-$("chpw").onclick=async()=>{
-  try{
-    const r=await fetch("/api/change-password",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({old:$("oldpw").value,new:$("newpw").value})}),j=await r.json();
-    if(!r.ok)throw new Error(j.error);say("m6","Password changed.","good");$("oldpw").value=$("newpw").value=""
-  }catch(e){say("m6",e.message,"err")}
-};
-/* ----- payments ----- */
-const PNAME={paypal:"Pay with PayPal or card",stripe:"Pay by card or online banking",lemon:"Pay securely (cards, PayPal) via Lemon Squeezy",link:"Pay (other method)"};
-async function startPay(p){
-  const m=$("paymsg");m.className="mute";m.textContent="Opening secure checkout, please wait...";$("provs").innerHTML="";
-  if($("accdlg").open)$("accdlg").close();if(!$("paydlg").open)$("paydlg").showModal();
-  try{
-    const r=await fetch("/api/checkout",{method:"POST",headers:JSONH,body:JSON.stringify({provider:p})}),j=await r.json();
-    if(!r.ok){const e=new Error(j.error);e.detail=j.detail;throw e}
-    m.textContent=j.manual?"After you pay, send us your account email so we can add your credits. Taking you to the payment page...":"Redirecting to the payment page...";
-    setTimeout(()=>location.href=j.url,j.manual?2500:150);
-  }catch(e){
-    m.className="msg err";m.textContent=e.message+(e.detail?"  [Owner details: "+e.detail+"]":"");
-    $("provs").innerHTML=(ME.providers||[]).map(x=>`<button class="btn" data-prov="${esc(x)}">Try again: ${esc(PNAME[x]||x)}</button>`).join("");
-  }
-}
-function openPay(msg){
-  $("paymsg").className="mute";$("paymsg").textContent=msg||"Choose how you want to pay.";
-  $("provs").innerHTML=(ME.providers||[]).map(p=>`<button class="btn" data-prov="${esc(p)}">${esc(PNAME[p]||p)}</button>`).join("")||'<a class="btn" href="#feedback" data-contact>Contact us to buy credits</a>';
-  $("paydlg").showModal();
-}
-document.addEventListener("click",e=>{if(e.target.closest("[data-contact]")){$("paydlg").close();$("kind").value="contact"}const b=e.target.closest("[data-prov]");if(b){startPay(b.dataset.prov)}});
-function buy(){
-  if(!ME.credits_enabled)return;
-  if(!ME.user){if($("paydlg").open)$("paydlg").close();return openAuth("signup","Create a free account first, then buy credits.")}
-  const pr=ME.providers||[];if(!pr.length)return openPay("Online payment is not open yet. Send us a message and we will add credits to your account.");
-  if(pr.length===1)return startPay(pr[0]);
-  openPay();
-}
-document.addEventListener("click",e=>{if(e.target.closest("[data-buy]"))buy()});
 /* ----- animations: slider, counters, reveal ----- */
 const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
 (function(){
@@ -336,33 +391,13 @@ if("IntersectionObserver" in window){
   const co=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting){countUp(en.target);co.unobserve(en.target)}}));
   document.querySelectorAll(".count").forEach(e=>co.observe(e));
 }else{document.querySelectorAll(".rv").forEach(e=>e.classList.add("in"));document.querySelectorAll(".count").forEach(e=>e.textContent=e.dataset.to)}
-/* ----- start-up ----- */
-me().then(()=>{
-  const q=new URLSearchParams(location.search);
-  if(RESET_TOKEN)openAuth("reset");
-  if(ME.credits_enabled&&q.get("paid")==="1"){
-    const sid=q.get("session_id");history.replaceState(null,"",location.pathname);toast("Confirming your payment...");
-    (async()=>{for(let n=0;n<6;n++){
-      try{if(sid){const r=await fetch("/api/confirm-payment?session_id="+encodeURIComponent(sid)),j=await r.json();if(r.ok){await me();toast(`Payment confirmed. ${j.files} files are in your account.`);return}}}catch(e){}
-      await me();await new Promise(r=>setTimeout(r,2500))}
-      toast("Your payment is still processing. Credits appear automatically once it is confirmed.")})();
-  }
-  if(ME.credits_enabled&&q.get("pp")==="1"&&q.get("token")){
-    const oid=q.get("token");history.replaceState(null,"",location.pathname);toast("Confirming your PayPal payment...");
-    fetch("/api/paypal-return?order_id="+encodeURIComponent(oid)).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(async({ok,j})=>{await me();toast(ok?`Payment confirmed. ${j.files} files are in your account.`:j.error)});
-  }
-  if(q.get("pp")==="0"){toast("Payment cancelled.");history.replaceState(null,"",location.pathname)}
-  if(q.get("paid")==="0"){toast("Payment cancelled.");history.replaceState(null,"",location.pathname)}
-});
-let rating=0;
-$("stars").innerHTML=[1,2,3,4,5].map(n=>`<button type="button" data-n="${n}" role="radio" aria-checked="false" aria-label="${n} stars">&#9733;</button>`).join("");
-$("stars").onclick=e=>{const n=+e.target.dataset?.n;if(!n)return;rating=n;
-  document.querySelectorAll("#stars button").forEach(b=>{b.classList.toggle("on",+b.dataset.n<=n);b.setAttribute("aria-checked",+b.dataset.n===n)})};
-$("send").onclick=async()=>{
-  try{
-    const r=await fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({rating,kind:$("kind").value,message:$("fmsg").value,email:$("femail").value})});
-    const j=await r.json();if(!r.ok)throw new Error(j.error);
-    say("m3","Thank you! Your feedback was sent.","good");$("fmsg").value="";
-  }catch(e){say("m3",e.message,"err")}
-};
+
+$("t2").hidden = true;
+$("authbtn").hidden = true;
+$("accbtn").hidden = true;
+$("who").textContent = "Browser beta";
+$("file").accept = ".bib,.txt";
+$("drop").textContent = "Drop up to 3 .bib or .txt files, or click to choose";
+$("quota").textContent = "Up to 100 references per file. DOI or reference lookup text is sent to Crossref.";
+const form = $("feedback")?.querySelector(".card");
+if (form) form.innerHTML = '<h2>Beta feedback</h2><p>Tell us what worked or report an issue. Feedback on GitHub is public.</p><a class="btn" href="https://github.com/Quratulainz/BibGuard/issues/new">Give feedback on GitHub</a>';
