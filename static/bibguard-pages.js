@@ -14,7 +14,7 @@ function useTheme(choice) {
   $("theme-name").textContent = name;
   $("appearance").setAttribute("aria-label", "Change color theme, " + name);
   document.querySelector('meta[name="theme-color"]').content =
-    getComputedStyle(document.documentElement).getPropertyValue("--deep").trim();
+    getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
 }
 
 let savedPalette;
