@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#223225">
   <title>BibGuard — Reference checker</title>
   <meta name="description" content="Check BibTeX and plain-text reference lists against publisher records in Crossref. Review discrepancies, copy citations and export your results.">
-  <link rel="stylesheet" href="./static/workspace.css">
-  <script src="./static/bibguard-pages.js?v=7" defer></script>
+  <link rel="stylesheet" href="./static/workspace.css?v=3">
+  <script src="./static/bibguard-pages.js?v=9" defer></script>
 </head>
 <body id="top">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -20,113 +20,144 @@
     <symbol id="book" viewBox="0 0 24 24"><path d="M12 5v15M3 4c3.4-.8 6.2-.2 9 1.5 2.8-1.7 5.6-2.3 9-1.5v14c-3.4-.8-6.2-.2-9 1.5-2.8-1.7-5.6-2.3-9-1.5z"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5 5.5-6"/></symbol>
     <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.2 9a2.9 2.9 0 1 1 4.8 2.1c-1 .7-2 1.2-2 3M12 17h.01"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
   </svg>
   <a class="skip" href="#workspace">Skip to reference tools</a>
   <header class="masthead">
-    <div class="wrap masthead-inner">
-      <a class="brand" href="#top" aria-label="BibGuard home"><svg aria-hidden="true"><use href="#shield"/></svg>BibGuard</a>
-      <nav aria-label="Main">
-        <a href="#tool">Workspace</a>
-        <a href="#how">How it works</a>
-        <a href="#faq">FAQ</a>
-      </nav>
-      <a class="feedback-link" href="#feedback"><svg aria-hidden="true"><use href="#comment"/></svg>Feedback</a>
+    <a class="brand" href="#tool" aria-label="BibGuard home"><svg aria-hidden="true"><use href="#shield"/></svg> BibGuard</a>
+    <button id="appearance" class="glass-button" popovertarget="themes" aria-label="Change color theme">
+      <span class="orb" aria-hidden="true"></span><span id="theme-name">Moss light</span><svg aria-hidden="true"><use href="#chevron"/></svg>
+    </button>
+    <div popover="auto" id="themes" aria-labelledby="theme-heading">
+      <fieldset><legend id="theme-heading">Appearance</legend><div class="theme-options">
+        <label class="theme-option" data-palette="moss"><input type="radio" name="palette" value="moss" checked><span class="swatch" aria-hidden="true"></span><span class="theme-label">Moss light</span><span class="theme-check" aria-hidden="true">✓</span></label>
+        <label class="theme-option" data-palette="tide"><input type="radio" name="palette" value="tide"><span class="swatch" aria-hidden="true"></span><span class="theme-label">Low tide</span><span class="theme-check" aria-hidden="true">✓</span></label>
+        <label class="theme-option" data-palette="indigo"><input type="radio" name="palette" value="indigo"><span class="swatch" aria-hidden="true"></span><span class="theme-label">Indigo hour</span><span class="theme-check" aria-hidden="true">✓</span></label>
+        <label class="theme-option" data-palette="fuji"><input type="radio" name="palette" value="fuji"><span class="swatch" aria-hidden="true"></span><span class="theme-label">Fuji morning</span><span class="theme-check" aria-hidden="true">✓</span></label>
+        <label class="theme-option" data-palette="autumn"><input type="radio" name="palette" value="autumn"><span class="swatch" aria-hidden="true"></span><span class="theme-label">Autumn ridge</span><span class="theme-check" aria-hidden="true">✓</span></label>
+        <label class="theme-option" data-palette="snow"><input type="radio" name="palette" value="snow"><span class="swatch" aria-hidden="true"></span><span class="theme-label">Snow country</span><span class="theme-check" aria-hidden="true">✓</span></label>
+      </div></fieldset>
     </div>
   </header>
   <main id="tool">
-    <section class="intro" aria-labelledby="page-title">
-      <div class="wrap intro-inner">
-        <div>
-          <h1 id="page-title">Reference checker</h1>
-          <p>Check your citations against publisher records in Crossref.<br class="wide"> Review discrepancies before you cite.</p>
-        </div>
-        <img class="engraving" src="./static/botanical-books.webp" alt="" width="940" height="627">
+    <section class="work-card" id="workspace" aria-labelledby="page-title" tabindex="-1">
+      <div class="intro">
+        <h1 id="page-title">Reference checker</h1>
+        <p id="intro-copy">Verify citations against Crossref records.</p>
       </div>
-    </section>
-    <div class="wrap">
-      <noscript><p class="notice">Turn on JavaScript to upload references and search Crossref.</p></noscript>
-      <div class="workspace-layout">
-        <section id="workspace" class="work-card" aria-label="Reference tools" tabindex="-1">
-          <div class="tabs" role="tablist" aria-label="Reference tools">
-            <button class="tab" role="tab" aria-selected="true" id="t1" aria-controls="p1"><svg aria-hidden="true"><use href="#list"/></svg>Check references</button>
-            <button class="tab" role="tab" aria-selected="false" tabindex="-1" id="t3" aria-controls="p3"><svg aria-hidden="true"><use href="#search"/></svg>Find a paper</button>
-          </div>
-          <div class="pane" id="p1" role="tabpanel" aria-labelledby="t1">
-            <h2>Add references</h2>
-            <p class="subhead">Upload a file or paste your reference list below.</p>
+      <div class="tabs" role="tablist" aria-label="Reference tools">
+        <button class="tab" role="tab" aria-selected="true" id="t1" aria-controls="p1"><svg aria-hidden="true"><use href="#list"/></svg> Check references</button>
+        <button class="tab" role="tab" aria-selected="false" tabindex="-1" id="t3" aria-controls="p3"><svg aria-hidden="true"><use href="#search"/></svg> Find a paper</button>
+      </div>
+      <noscript><p>Turn on JavaScript to upload references and search Crossref.</p></noscript>
+      <div class="pane" id="p1" role="tabpanel" aria-labelledby="t1">
+        <div class="inputs">
+          <div>
+            <label class="field-label" for="file">Upload files</label>
             <label class="drop" id="drop">
               <input type="file" id="file" accept=".bib,.txt" multiple aria-label="Choose reference files" aria-describedby="file-help">
               <span class="upload-symbol"><svg aria-hidden="true"><use href="#upload"/></svg></span>
-              <span><span class="browse">Choose files</span> or drag them here</span>
-              <small id="file-help">.bib or .txt · Up to 3 files · 2 MB each</small>
+              <span class="drop-copy"><span class="browse">Choose files</span><span class="drag-copy"> or drag here</span>
+              <small id="file-help">.bib or .txt · Up to 3 files · 2 MB each</small></span>
             </label>
             <div class="files" id="flist" aria-live="polite"></div>
+          </div>
+          <div class="paste-field">
             <label class="field-label" for="text">Paste references</label>
-            <textarea id="text" rows="3" placeholder="Paste BibTeX or one plain-text reference per line"></textarea>
-            <div class="action-row">
-              <button class="primary" id="run">Check references <svg aria-hidden="true"><use href="#arrow"/></svg></button>
-              <a href="#beta-info" class="quota"><span class="quota-dot" aria-hidden="true"></span><span id="who" role="status">Free beta</span></a>
-            </div>
-            <p id="m1" class="msg" role="status"></p>
-            <p id="beta-limit-message" hidden>All four free checks have been used. <a href="#feedback">Request more through Feedback</a>.</p>
-            <div id="out"></div>
+            <textarea id="text" rows="3" placeholder="Paste BibTeX or one reference per line…"></textarea>
           </div>
-          <div class="pane" id="p3" role="tabpanel" aria-labelledby="t3" hidden>
-            <h2>Find a paper</h2>
-            <p class="subhead">Search Crossref for a publisher record and copy its citation.</p>
-            <label class="field-label" for="sq">Title, authors or DOI</label>
-            <input type="search" id="sq" placeholder="e.g. 10.1038/nature14539">
-            <div class="action-row"><button class="primary" id="run3">Search Crossref <svg aria-hidden="true"><use href="#arrow"/></svg></button></div>
-            <p id="m5" class="msg" role="status"></p>
-            <div id="sout"></div>
-          </div>
-        </section>
-        <aside aria-label="Example and file privacy">
-          <article class="sample">
-            <div class="sample-heading"><svg aria-hidden="true"><use href="#book"/></svg><h2>Example record</h2></div>
-            <div class="sample-body">
-              <span class="tag verified"><svg aria-hidden="true"><use href="#check"/></svg>Verified</span>
-              <h3>Deep learning</h3>
-              <p>Yann LeCun, Yoshua Bengio &amp; Geoffrey Hinton</p>
-              <p><em>Nature</em> · 2015 · Vol. 521</p>
-              <a class="doi" href="https://doi.org/10.1038/nature14539" target="_blank" rel="noopener noreferrer">10.1038/nature14539 <span aria-hidden="true">↗</span></a>
-            </div>
-            <button type="button" class="example-action" id="use-example">Look up this paper <svg aria-hidden="true"><use href="#arrow"/></svg></button>
-          </article>
-          <div class="privacy"><svg aria-hidden="true"><use href="#lock"/></svg><div><h3>File privacy</h3><p>Your browser reads your files. Only DOIs or reference search text are sent to Crossref.</p></div></div>
-        </aside>
+        </div>
+        <div class="status-row"><progress id="check-progress" aria-label="References checked in current source" hidden></progress><p id="m1" class="msg" role="status"></p></div>
+        <p id="beta-limit-message" hidden>All four free checks have been used. <a href="#feedback">Request more through Feedback</a>.</p>
+        <div class="action-row">
+          <a href="#beta-info" class="quota"><span class="quota-dot" aria-hidden="true"></span><span id="who" role="status">Free beta</span></a>
+          <div class="actions"><button class="secondary" id="view-check" aria-haspopup="dialog" data-sheet="check-sheet" hidden>View results</button>
+          <button class="primary" id="run"><span>Check references</span> <svg aria-hidden="true"><use href="#arrow"/></svg></button></div>
+        </div>
       </div>
-      <section id="how" class="guide">
-        <h2>How it works</h2>
+      <div class="pane" id="p3" role="tabpanel" aria-labelledby="t3" hidden>
+        <label class="field-label" for="sq">Title, authors or DOI</label>
+        <input type="search" id="sq" placeholder="e.g. 10.1038/nature14539">
+        <p id="m5" class="msg" role="status"></p>
+        <div class="action-row">
+          <span class="quota">Paper searches use no checks.</span>
+          <div class="actions"><button class="secondary" id="view-search" aria-haspopup="dialog" data-sheet="search-sheet" hidden>View results</button>
+          <button class="primary" id="run3"><span>Search Crossref</span> <svg aria-hidden="true"><use href="#arrow"/></svg></button></div>
+        </div>
+      </div>
+    </section>
+    <nav class="dock" aria-label="Workspace resources">
+      <button type="button" aria-haspopup="dialog" data-sheet="example-sheet"><svg aria-hidden="true"><use href="#book"/></svg> Example</button>
+      <button type="button" aria-haspopup="dialog" data-sheet="guide-sheet"><svg aria-hidden="true"><use href="#help"/></svg> Help</button>
+      <button type="button" aria-haspopup="dialog" data-sheet="feedback-sheet"><svg aria-hidden="true"><use href="#comment"/></svg> Feedback</button>
+    </nav>
+  </main>
+  <dialog id="example-sheet" aria-labelledby="example-title">
+    <header class="sheet-head"><h2 id="example-title">Example record</h2>
+      <button class="close" type="button" data-dismiss aria-label="Close example record"><svg aria-hidden="true"><use href="#close"/></svg></button>
+    </header>
+    <div class="sheet-content">
+      <div class="sample-body">
+        <span class="tag verified"><svg aria-hidden="true"><use href="#check"/></svg>Verified</span>
+        <h3>Deep learning</h3>
+        <p>Yann LeCun, Yoshua Bengio &amp; Geoffrey Hinton</p>
+        <p><em>Nature</em> · 2015 · Vol. 521</p>
+        <a class="doi" href="https://doi.org/10.1038/nature14539" target="_blank" rel="noopener noreferrer">10.1038/nature14539 <span aria-hidden="true">↗</span></a>
+      </div>
+      <button type="button" class="primary" id="use-example">Look up this paper <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+    </div>
+  </dialog>
+  <dialog id="guide-sheet" aria-labelledby="guide-title">
+    <header class="sheet-head"><h2 id="guide-title">Help</h2>
+      <button class="close" type="button" data-dismiss aria-label="Close help"><svg aria-hidden="true"><use href="#close"/></svg></button>
+    </header>
+    <div class="sheet-content">
+      <section id="how">
+        <h3>How it works</h3>
         <ol class="steps">
-          <li><h3>Add your sources</h3><p>Upload BibTeX or plain text, or paste a list. BibGuard checks the first 100 references in each source.</p></li>
-          <li><h3>Review each match</h3><p>See which entries match Crossref. Check flagged authors, dates and titles against the publisher record.</p></li>
-          <li><h3>Copy or export</h3><p>Copy a citation in one of eight styles, download corrected BibTeX, or export a CSV review report.</p></li>
+          <li>Upload a .bib or .txt file, or paste a list. BibGuard checks the first 100 references per source.</li>
+          <li>Review matches and flagged details against the publisher record.</li>
+          <li>Copy a citation in one of eight styles, or download corrected BibTeX and a CSV report.</li>
         </ol>
       </section>
-      <div class="support-layout">
-        <section id="faq">
-          <h2>Frequently asked questions</h2>
-          <details id="beta-info"><summary>How does the free beta work?</summary><p>You can check four files or pasted lists in this browser. A paper search uses no checks. <a href="#feedback">Send feedback</a> if you need more.</p></details>
-          <details><summary>Why is a real reference marked “Not found”?</summary><p>Crossref coverage varies. Try the DOI, or confirm the reference with the publisher. “Lookup unavailable” means the request could not be completed.</p></details>
-          <details><summary>What does “Verified” mean?</summary><p>The supplied BibTeX metadata matches the available Crossref record. Open the publisher page to confirm important references and review any retraction flags.</p></details>
-          <details><summary>Can I check Scopus or Web of Science coverage?</summary><p>This browser beta checks Crossref. To confirm indexing, look up the paper in Scopus or Web of Science.</p></details>
-          <details><summary>Do I need an account?</summary><p>The browser beta works without an account. Your remaining checks are saved in this browser.</p></details>
-        </section>
-        <section id="feedback">
-          <h2>Feedback</h2>
-          <p>Rate BibGuard or leave a message. You can review the public issue draft on GitHub before submitting it.</p>
-          <div class="stars" id="stars" role="radiogroup" aria-label="Rating"></div>
-          <label for="kind">Message type</label>
-          <select id="kind"><option value="review">Review</option><option value="suggestion">Feature suggestion</option><option value="bug">Bug report</option><option value="contact">Contact</option></select>
-          <label for="fmsg">Your message</label>
-          <textarea id="fmsg" rows="3" maxlength="2000"></textarea>
-          <button class="secondary" id="send">Continue to GitHub <span aria-hidden="true">↗</span></button>
-          <p class="msg" id="m3" role="status"></p>
-        </section>
-      </div>
+      <details><summary>What happens to my files?</summary><p>Your browser reads your files. Only DOIs or reference search text are sent to Crossref.</p></details>
+      <section id="faq" aria-label="Frequently asked questions">
+        <details id="beta-info"><summary>How does the free beta work?</summary><p>You can check four files or pasted lists in this browser. A paper search uses no checks. <a href="#feedback">Send feedback</a> if you need more.</p></details>
+        <details><summary>Why is a real reference marked “Not found”?</summary><p>Crossref coverage varies. Try the DOI, or confirm the reference with the publisher. “Lookup unavailable” means the request could not be completed.</p></details>
+        <details><summary>What does “Verified” mean?</summary><p>The supplied BibTeX metadata matches the available Crossref record. Open the publisher page to confirm important references and review any retraction flags.</p></details>
+        <details><summary>Can I check Scopus or Web of Science coverage?</summary><p>This browser beta checks Crossref. To confirm indexing, look up the paper in Scopus or Web of Science.</p></details>
+        <details><summary>Do I need an account?</summary><p>The browser beta works without an account. Your remaining checks are saved in this browser.</p></details>
+      </section>
     </div>
-  </main>
-  <footer><div class="wrap"><a class="brand" href="#top"><svg aria-hidden="true"><use href="#shield"/></svg>BibGuard</a><a href="#top">Back to top ↑</a></div></footer>
+  </dialog>
+  <dialog id="feedback-sheet" aria-labelledby="feedback-title">
+    <header class="sheet-head"><h2 id="feedback-title">Feedback</h2>
+      <button class="close" type="button" data-dismiss aria-label="Close feedback"><svg aria-hidden="true"><use href="#close"/></svg></button>
+    </header>
+    <div class="sheet-content">
+      <p>Rate BibGuard or leave a message. You can review the public issue draft on GitHub before submitting it.</p>
+      <div class="stars" id="stars" role="radiogroup" aria-label="Rating"></div>
+      <label for="kind">Message type</label>
+      <select id="kind"><option value="review">Review</option><option value="suggestion">Feature suggestion</option><option value="bug">Bug report</option><option value="contact">Contact</option></select>
+      <label for="fmsg">Your message</label>
+      <textarea id="fmsg" rows="3" maxlength="2000"></textarea>
+      <button class="secondary" id="send">Continue to GitHub <span aria-hidden="true">↗</span></button>
+      <p class="msg" id="m3" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="check-sheet" aria-labelledby="check-title">
+    <header class="sheet-head"><h2 id="check-title">Check results</h2>
+      <button class="close" type="button" data-dismiss aria-label="Close check results"><svg aria-hidden="true"><use href="#close"/></svg></button>
+    </header>
+    <div class="sheet-content"><div id="out"></div></div>
+  </dialog>
+  <dialog id="search-sheet" aria-labelledby="search-title">
+    <header class="sheet-head"><h2 id="search-title">Paper search results</h2>
+      <button class="close" type="button" data-dismiss aria-label="Close paper search results"><svg aria-hidden="true"><use href="#close"/></svg></button>
+    </header>
+    <div class="sheet-content"><div id="sout"></div></div>
+  </dialog>
 </body>
 </html>

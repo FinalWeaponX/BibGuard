@@ -4,11 +4,108 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
 }[c]));
 const safeUrl = u => /^https?:\/\//i.test(u) ? u : "#";
 
+const themes = [...document.querySelectorAll('input[name="palette"]')];
+const themeStorage = "bibguard.appearance.palette";
+
+function useTheme(choice) {
+  choice.checked = true;
+  document.documentElement.dataset.palette = choice.value;
+  const name = choice.labels[0].querySelector(".theme-label").textContent;
+  $("theme-name").textContent = name;
+  $("appearance").setAttribute("aria-label", "Change color theme, " + name);
+  document.querySelector('meta[name="theme-color"]').content =
+    getComputedStyle(document.documentElement).getPropertyValue("--deep").trim();
+}
+
+let savedPalette;
+try { savedPalette = localStorage.getItem(themeStorage); } catch {}
+useTheme(themes.find(choice => choice.value === savedPalette) || themes[0]);
+themes.forEach(choice => choice.addEventListener("change", () => {
+  useTheme(choice);
+  try { localStorage.setItem(themeStorage, choice.value); } catch {}
+}));
+$("themes").addEventListener("toggle", event => {
+  if (event.newState === "open") themes.find(choice => choice.checked).focus();
+});
+
+const infoRoutes = {
+  "#how": "guide-sheet", "#faq": "guide-sheet", "#beta-info": "guide-sheet",
+  "#feedback": "feedback-sheet"
+};
+
+function clearSheetRoute(dialog) {
+  if (infoRoutes[location.hash] === dialog.id) history.replaceState(null, "", "#tool");
+}
+
+function closeSheet(dialog) {
+  clearSheetRoute(dialog);
+  dialog.close();
+}
+
+function showSheet(id) {
+  const target = $(id);
+  const current = document.querySelector("dialog[open]");
+  if (current === target) return;
+  if (current) closeSheet(current);
+  target.showModal();
+}
+
+document.querySelectorAll("[data-sheet]").forEach(button => {
+  button.addEventListener("click", () => showSheet(button.dataset.sheet));
+});
+document.querySelectorAll("dialog").forEach(dialog => {
+  dialog.querySelector("[data-dismiss]").onclick = () => closeSheet(dialog);
+  dialog.addEventListener("cancel", () => clearSheetRoute(dialog));
+  dialog.addEventListener("click", event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) closeSheet(dialog);
+  });
+  dialog.addEventListener("close", () => {
+    const returning = {"check-sheet": "view-check", "search-sheet": "view-search"}[dialog.id];
+    if (returning && !document.querySelector("dialog[open]") && $(returning).getClientRects().length) {
+      $(returning).focus({preventScroll: true});
+    }
+  });
+});
+
+function openLinkedSheet(hash) {
+  if (!infoRoutes[hash]) return;
+  showSheet(infoRoutes[hash]);
+  if (hash === "#beta-info") $("beta-info").open = true;
+  if (hash === "#faq" || hash === "#how" || hash === "#beta-info") {
+    $(hash.slice(1)).scrollIntoView({block: "nearest"});
+  }
+}
+document.querySelectorAll('a[href^="#"]').forEach(link => {
+  if (!infoRoutes[link.hash]) return;
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    openLinkedSheet(link.hash);
+  });
+});
+window.addEventListener("hashchange", () => openLinkedSheet(location.hash));
+openLinkedSheet(location.hash);
+
+function presentResults(buttonId, panelId) {
+  const button = $(buttonId);
+  button.hidden = false;
+  if (!$(panelId).hidden && !document.querySelector("dialog[open]") &&
+      !$("themes").matches(":popover-open")) {
+    showSheet(button.dataset.sheet);
+  }
+}
+
 let files = [], data = null, filter = "all";
 
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 
 function selectTab(active) {
+  const searching = active.id === "t3";
+  $("page-title").textContent = searching ? "Paper search" : "Reference checker";
+  $("intro-copy").textContent = searching ? "Find a publisher record and copy its citation from Crossref."
+    : "Verify citations against Crossref records.";
   tabs.forEach(button => {
     const selected = button === active;
     button.setAttribute("aria-selected", String(selected));
@@ -43,7 +140,7 @@ function betaChecksLeft() {
 
 function updateBetaLimit() {
   const left = betaChecksLeft();
-  $("who").textContent = `${left} of ${BETA_FILE_LIMIT} beta checks left`;
+  $("who").textContent = `${left} ${left === 1 ? "check" : "checks"} left`;
   $("file").disabled = left === 0;
   $("run").disabled = left === 0;
 
@@ -347,6 +444,9 @@ $("run").onclick = async () => {
   }
 
   $("run").disabled = true;
+  $("run").setAttribute("aria-busy", "true");
+  $("run").querySelector("span").textContent = "Checking";
+  $("view-check").hidden = true;
   $("out").setAttribute("aria-busy", "true");
   $("out").innerHTML = "";
 
@@ -366,6 +466,10 @@ $("run").onclick = async () => {
 
       const entries = all.slice(0, 100);
       const results = new Array(entries.length);
+      const progress = $("check-progress");
+      progress.max = entries.length;
+      progress.value = 0;
+      progress.hidden = false;
       let next = 0, done = 0;
       say("m1", source.name + " · 0 of " + entries.length + " checked");
 
@@ -373,7 +477,8 @@ $("run").onclick = async () => {
         while (next < entries.length) {
           const index = next++;
           results[index] = await checkEntry(entries[index]);
-          say("m1", source.name + " · " + ++done + " of " + entries.length + " checked");
+          progress.value = ++done;
+          say("m1", source.name + " · " + done + " of " + entries.length + " checked");
         }
       }));
 
@@ -407,12 +512,16 @@ $("run").onclick = async () => {
       ? "Check complete. Review flagged references before citing."
       : "Crossref lookups were unavailable. Try again later.", resolved ? "good" : "err");
 
+    presentResults("view-check", "p1");
     if (resolved) window.gtag?.("event", "check_completed");
   } catch (error) {
     say("m1", error.message, "err");
   } finally {
     updateBetaLimit();
     $("out").removeAttribute("aria-busy");
+    $("run").removeAttribute("aria-busy");
+    $("run").querySelector("span").textContent = "Check references";
+    $("check-progress").hidden = true;
   }
 };
 
@@ -426,18 +535,18 @@ function render() {
   $("out").innerHTML = data.map((f, fi) => {
     const shown = f.entries.filter(e => filter === "all" || (filter === "ret" ? e.retracted : e.status === filter));
     const chip = (key, label) => `<button class="chip" data-f="${key}" aria-pressed="${filter === key}">${label}</button>`;
-    return `<div class="card"><h2>${esc(f.name)}</h2>
+    return `<div class="card"><h2>${f.name === "pasted-references" ? "Pasted references" : esc(f.name)}</h2>
     <div class="mute">${f.total} references checked${f.note ? " - " + esc(f.note) : ""}. ${f.corrected_count} updated or generated · ${f.review_count} need manual review.</div>
     <div class="chips" role="group" aria-label="Filter references">
     ${chip("all", "All " + f.total)}${chip("verified", "Verified " + f.verified)}
     ${chip("partial", "Check details " + f.partial)}${chip("found", "Record found " + f.found)}
     ${chip("not_found", "Not found " + f.not_found)}${chip("unavailable", "Lookup unavailable " + f.unavailable)}
     ${chip("ret", "Retracted " + f.retracted)}
-    </div><div class="chips" role="group" aria-label="Export references">
+    </div><details class="exports"><summary>Export and copy</summary><div class="chips" role="group" aria-label="Export references">
     <button class="chip" data-dl="${fi}">Download corrected BibTeX (.bib)</button>
     <button class="chip" data-csv="${fi}">Download report (CSV)</button>
     <select data-sel="${fi}" aria-label="Style for copy all">${Object.entries(STYLE_NAMES).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select>
-    <button class="chip" data-all="${fi}">Copy all verified</button><span class="mute" data-note="${fi}" role="status"></span></div>
+    <button class="chip" data-all="${fi}">Copy all verified</button><span class="mute" data-note="${fi}" role="status"></span></div></details>
     ${shown.map(e => `<div class="ref ${e.status}">
       <span class="tag ${e.status}">${{verified:"Verified",partial:"Check details",found:"Record found",not_found:"Not found",unavailable:"Lookup unavailable"}[e.status]}</span>
       ${e.retracted ? '<span class="tag ret">RETRACTED</span>' : ""}
@@ -721,41 +830,40 @@ $("run3").onclick = async () => {
   if (q.length < 4) return say("m5", "Type a title, authors or DOI.", "err");
 
   $("run3").disabled = true;
+  $("run3").setAttribute("aria-busy", "true");
+  $("run3").querySelector("span").textContent = "Searching";
+  $("view-search").hidden = true;
   $("use-example").disabled = true;
   say("m5", "Searching...");
   $("sout").innerHTML = "";
   try {
     const results = await searchRecords(q);
-    say("m5", results.length ? `${results.length} record(s) found.` : "No records found. Try fewer words, or the DOI.", results.length ? "good" : "err");
+    say("m5", results.length ? `${results.length} ${results.length === 1 ? "record" : "records"} found.` : "No records found. Try fewer words, or the DOI.", results.length ? "good" : "err");
     $("sout").innerHTML = results.map(m => `<div class="ref found">
       <span class="tag verified">Found in ${esc(m.src)}</span>${m.retracted ? '<span class="tag ret">RETRACTED</span>' : ""}
       <b>${esc(m.title)}</b><div class="match">${esc(m.authors_list.slice(0, 6).map(a => (a[1] + " " + a[0]).trim()).join(", "))}
       ${m.authors_list.length > 6 ? " et al." : ""} (${esc(m.year)}). ${esc(m.venue)}
       ${paperLink(m)}</div>${scopusTag(m)}${citeHtml(m)}</div>`).join("");
+    if (results.length) presentResults("view-search", "p3");
   } catch (error) {
     say("m5", error.message, "err");
   }
   $("run3").disabled = false;
+  $("run3").removeAttribute("aria-busy");
+  $("run3").querySelector("span").textContent = "Search Crossref";
   $("use-example").disabled = false;
 };
 
 $("sq").onkeydown = e => { if (e.key === "Enter") $("run3").click(); };
 
 $("use-example").onclick = () => {
+  $("example-sheet").close();
   selectTab($("t3"));
   $("sq").value = "10.1038/nature14539";
   $("sq").focus();
   $("run3").click();
 };
 
-function openBetaDetails() {
-  if (location.hash === "#beta-info") $("beta-info").open = true;
-}
-window.addEventListener("hashchange", openBetaDetails);
-document.querySelector('a[href="#beta-info"]').addEventListener("click", () => {
-  $("beta-info").open = true;
-});
-openBetaDetails();
 updateBetaLimit();
 
 const feedbackStars = $("stars");
