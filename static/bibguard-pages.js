@@ -6,16 +6,32 @@ const safeUrl = u => /^https?:\/\//i.test(u) ? u : "#";
 
 let files = [], data = null, filter = "all";
 
-function tab(n) {
-  [1, 2, 3].forEach(i => {
-    $("p" + i).hidden = i !== n;
-    $("t" + i).setAttribute("aria-selected", i === n);
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+
+function selectTab(active) {
+  tabs.forEach(button => {
+    const selected = button === active;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    $(button.getAttribute("aria-controls")).hidden = !selected;
   });
 }
 
-$("t1").onclick = () => tab(1);
-$("t2").onclick = () => tab(2);
-$("t3").onclick = () => tab(3);
+tabs.forEach((button, index) => {
+  button.onclick = () => selectTab(button);
+  button.onkeydown = event => {
+    const target = {
+      ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1
+    }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    selectTab(tabs[target]);
+    tabs[target].focus();
+  };
+});
 
 const BETA_FILE_LIMIT = 4;
 const BETA_USAGE_KEY = "bibguard.beta.filesUsed";
@@ -31,30 +47,27 @@ function updateBetaLimit() {
   $("file").disabled = left === 0;
   $("run").disabled = left === 0;
 
-  let message = $("beta-limit-message");
-  if (!message) {
-    message = document.createElement("p");
-    message.id = "beta-limit-message";
-    message.innerHTML = 'All four free checks have been used. <a href="#feedback">Request more through Feedback</a>.';
-    $("m1").after(message);
-  }
-
-  message.hidden = left !== 0;
+  $("beta-limit-message").hidden = left !== 0;
 }
 
 function setFiles(list) {
   files = [...list].slice(0, 3);
-  $("flist").innerHTML = files.map(f => `<span>${esc(f.name)}</span>`).join("");
+  $("file").value = "";
+  $("flist").replaceChildren(...files.map((file, index) => {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = file.name + " ×";
+    remove.setAttribute("aria-label", "Remove " + file.name);
+    remove.onclick = () => {
+      setFiles(files.filter((_, i) => i !== index));
+      ($("flist").children[index] || $("flist").lastElementChild || $("file")).focus();
+    };
+    return remove;
+  }));
+  say("m1", list.length > 3 ? "Only the first three files were selected." : "");
 }
 
-$("drop").onkeydown = e => {
-  if (e.key === "Enter" || e.key === " ") {
-    e.preventDefault();
-    $("file").click();
-  }
-};
-
-$("file").onchange = e => setFiles(e.target.files);
+$("file").onchange = e => setFiles([...e.target.files]);
 
 ["dragover", "dragenter"].forEach(ev => {
   $("drop").addEventListener(ev, e => {
@@ -70,7 +83,9 @@ $("file").onchange = e => setFiles(e.target.files);
   });
 });
 
-$("drop").addEventListener("drop", e => setFiles(e.dataTransfer.files));
+$("drop").addEventListener("drop", e => {
+  if (!$("file").disabled) setFiles([...e.dataTransfer.files]);
+});
 
 function say(id, text, kind) {
   const message = $(id);
@@ -332,7 +347,7 @@ $("run").onclick = async () => {
   }
 
   $("run").disabled = true;
-  prog(true);
+  $("out").setAttribute("aria-busy", "true");
   $("out").innerHTML = "";
 
   try {
@@ -397,7 +412,7 @@ $("run").onclick = async () => {
     say("m1", error.message, "err");
   } finally {
     updateBetaLimit();
-    prog(false);
+    $("out").removeAttribute("aria-busy");
   }
 };
 
@@ -413,11 +428,12 @@ function render() {
     const chip = (key, label) => `<button class="chip" data-f="${key}" aria-pressed="${filter === key}">${label}</button>`;
     return `<div class="card"><h2>${esc(f.name)}</h2>
     <div class="mute">${f.total} references checked${f.note ? " - " + esc(f.note) : ""}. ${f.corrected_count} updated or generated · ${f.review_count} need manual review.</div>
-    <div class="chips">
+    <div class="chips" role="group" aria-label="Filter references">
     ${chip("all", "All " + f.total)}${chip("verified", "Verified " + f.verified)}
     ${chip("partial", "Check details " + f.partial)}${chip("found", "Record found " + f.found)}
     ${chip("not_found", "Not found " + f.not_found)}${chip("unavailable", "Lookup unavailable " + f.unavailable)}
     ${chip("ret", "Retracted " + f.retracted)}
+    </div><div class="chips" role="group" aria-label="Export references">
     <button class="chip" data-dl="${fi}">Download corrected BibTeX (.bib)</button>
     <button class="chip" data-csv="${fi}">Download report (CSV)</button>
     <select data-sel="${fi}" aria-label="Style for copy all">${Object.entries(STYLE_NAMES).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select>
@@ -433,8 +449,10 @@ function render() {
   }).join("");
 
   document.querySelectorAll("[data-f]").forEach(button => button.onclick = () => {
+    const groupIndex = [...$("out").children].indexOf(button.closest(".card"));
     filter = button.dataset.f;
     render();
+    $("out").children[groupIndex].querySelector('[aria-pressed="true"]').focus();
   });
   bindCsv();
   document.querySelectorAll("[data-all]").forEach(button => button.onclick = () => bulk(+button.dataset.all));
@@ -702,7 +720,8 @@ $("run3").onclick = async () => {
   const q = $("sq").value.trim();
   if (q.length < 4) return say("m5", "Type a title, authors or DOI.", "err");
 
-  prog(true);
+  $("run3").disabled = true;
+  $("use-example").disabled = true;
   say("m5", "Searching...");
   $("sout").innerHTML = "";
   try {
@@ -716,120 +735,56 @@ $("run3").onclick = async () => {
   } catch (error) {
     say("m5", error.message, "err");
   }
-  prog(false);
+  $("run3").disabled = false;
+  $("use-example").disabled = false;
 };
 
 $("sq").onkeydown = e => { if (e.key === "Enter") $("run3").click(); };
 
-function prog(on) {
-  $("prog").hidden = !on;
+$("use-example").onclick = () => {
+  selectTab($("t3"));
+  $("sq").value = "10.1038/nature14539";
+  $("sq").focus();
+  $("run3").click();
+};
+
+function openBetaDetails() {
+  if (location.hash === "#beta-info") $("beta-info").open = true;
 }
-
-const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-(function setupSlides() {
-  const track = $("track"), slides = [...track.children], dots = $("dots");
-  let i = 0, timer, paused = false;
-
-  slides.forEach((_, n) => {
-    const b = document.createElement("button");
-    b.setAttribute("aria-label", "Go to slide " + (n + 1));
-    b.onclick = () => { go(n); restart(); };
-    dots.appendChild(b);
-  });
-
-  function go(n) {
-    i = (n + slides.length) % slides.length;
-    track.style.transform = `translateX(-${i * 100}%)`;
-    slides.forEach((slide, k) => {
-      slide.classList.toggle("act", k === i);
-      slide.setAttribute("aria-hidden", k !== i);
-    });
-    [...dots.children].forEach((d, k) => d.setAttribute("aria-current", k === i));
-  }
-
-  function restart() {
-    clearInterval(timer);
-    if (!reduce) timer = setInterval(() => { if (!paused) go(i + 1); }, 5200);
-  }
-
-  $("sprev").onclick = () => { go(i - 1); restart(); };
-  $("snext").onclick = () => { go(i + 1); restart(); };
-
-  const slider = $("sl");
-  ["mouseenter", "focusin"].forEach(ev => slider.addEventListener(ev, () => paused = true));
-  ["mouseleave", "focusout"].forEach(ev => slider.addEventListener(ev, () => paused = false));
-
-  let x0 = null;
-  slider.addEventListener("touchstart", e => x0 = e.touches[0].clientX, {passive: true});
-  slider.addEventListener("touchend", e => {
-    if (x0 === null) return;
-    const dx = e.changedTouches[0].clientX - x0;
-    if (Math.abs(dx) > 40) { go(i + (dx < 0 ? 1 : -1)); restart(); }
-    x0 = null;
-  });
-
-  go(0);
-  restart();
-})();
-
-function countUp(el) {
-  const to = +el.dataset.to;
-  if (reduce) { el.textContent = to; return; }
-  const t0 = performance.now();
-  function tick(t) {
-    const progress = Math.min((t - t0) / 1200, 1);
-    el.textContent = Math.round(to * (1 - Math.pow(1 - progress, 3)));
-    if (progress < 1) requestAnimationFrame(tick);
-  }
-  tick(t0);
-}
-
-if ("IntersectionObserver" in window) {
-  const reveal = new IntersectionObserver(entries => entries.forEach(entry => {
-    if (entry.isIntersecting) {
-      entry.target.classList.add("in");
-      reveal.unobserve(entry.target);
-    }
-  }), {threshold: .12});
-  document.querySelectorAll(".rv").forEach(el => reveal.observe(el));
-
-  const counters = new IntersectionObserver(entries => entries.forEach(entry => {
-    if (entry.isIntersecting) {
-      countUp(entry.target);
-      counters.unobserve(entry.target);
-    }
-  }));
-  document.querySelectorAll(".count").forEach(el => counters.observe(el));
-} else {
-  document.querySelectorAll(".rv").forEach(el => el.classList.add("in"));
-  document.querySelectorAll(".count").forEach(el => el.textContent = el.dataset.to);
-}
-
-$("t2").hidden = true;
-$("authbtn").hidden = true;
-$("accbtn").hidden = true;
+window.addEventListener("hashchange", openBetaDetails);
+document.querySelector('a[href="#beta-info"]').addEventListener("click", () => {
+  $("beta-info").open = true;
+});
+openBetaDetails();
 updateBetaLimit();
-$("file").accept = ".bib,.txt";
-$("drop").textContent = "Drop up to 3 .bib or .txt files, or click to choose";
-$("quota").textContent = "Up to 100 references per file. DOI or reference lookup text is sent to Crossref.";
 
 const feedbackStars = $("stars");
 let feedbackRating = 0;
-
 for (let rating = 1; rating <= 5; rating++) {
   const button = document.createElement("button");
   button.type = "button";
   button.setAttribute("role", "radio");
   button.setAttribute("aria-label", rating + " out of 5 stars");
   button.setAttribute("aria-checked", "false");
-  button.textContent = "★";
+  button.textContent = "☆";
+  button.tabIndex = rating === 1 ? 0 : -1;
   button.onclick = () => {
     feedbackRating = rating;
     [...feedbackStars.children].forEach((star, index) => {
-      star.setAttribute("aria-checked", String(index + 1 === rating));
-      star.style.color = index < rating ? "#a85000" : "";
+      const selected = index + 1 === rating;
+      star.setAttribute("aria-checked", String(selected));
+      star.tabIndex = selected ? 0 : -1;
+      star.textContent = index < rating ? "★" : "☆";
+      star.classList.toggle("filled", index < rating);
     });
+  };
+  button.onkeydown = event => {
+    const offset = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    const next = feedbackStars.children[(rating - 1 + offset + 5) % 5];
+    next.click();
+    next.focus();
   };
   feedbackStars.appendChild(button);
 }
