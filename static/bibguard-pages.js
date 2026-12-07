@@ -4,6 +4,35 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
 }[c]));
 const safeUrl = u => /^https?:\/\//i.test(u) ? u : "#";
 
+const brand = document.querySelector(".brand");
+const letters = [...brand.querySelector(".wordmark").children];
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+function stopLetterDance() {
+  letters.forEach(letter => letter.getAnimations().forEach(animation => animation.cancel()));
+}
+
+brand.addEventListener("click", event => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || reducedMotion.matches) return;
+  stopLetterDance();
+  letters.forEach((letter, index) => {
+    const lean = index % 2 === 0 ? 12 : -12;
+    letter.animate([
+      { offset: 0, transform: "none", easing: "ease-in" },
+      { offset: .12, transform: "translateY(.06em) scale(1.06,.91)", easing: "ease-out" },
+      { offset: .34, transform: `translateY(-.39em) rotate(${lean}deg)`, easing: "ease-in" },
+      { offset: .53, transform: "translateY(.04em) scale(1.06,.94)", easing: "ease-out" },
+      { offset: .73, transform: `translateY(-.22em) rotate(${-lean}deg)`, easing: "ease-in" },
+      { offset: .89, transform: "translateY(.03em) scale(1.03,.97)", easing: "ease-out" },
+      { offset: 1, transform: "none" }
+    ], { duration: 880, delay: index * 60 });
+  });
+});
+
+reducedMotion.addEventListener("change", () => {
+  if (reducedMotion.matches) stopLetterDance();
+});
+
 const themes = [...document.querySelectorAll('input[name="palette"]')];
 const themeStorage = "bibguard.appearance.palette";
 
