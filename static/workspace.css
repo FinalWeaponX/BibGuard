@@ -33,6 +33,8 @@
   --action:var(--deep);
   --on-action:#fff;
   --page:#f5f6f7;
+  --shelf-top:rgb(248 246 241 / .83);
+  --shelf-base:rgb(243 241 235 / .62);
   --surface:#fff;
   --glass:color-mix(in srgb,var(--surface) 76%,transparent);
   --sheet:color-mix(in srgb,var(--surface) 94%,transparent);
@@ -55,6 +57,8 @@
     --action:color-mix(in srgb,var(--tint) 72%,#fff);
     --on-action:#121619;
     --page:#17191c;
+    --shelf-top:rgb(20 22 24 / .86);
+    --shelf-base:rgb(20 22 24 / .74);
     --surface:#25282d;
     --glass:color-mix(in srgb,var(--surface) 83%,transparent);
     --sheet:color-mix(in srgb,var(--surface) 96%,transparent);
@@ -66,7 +70,13 @@
   }
 }
 * { box-sizing:border-box; }
-body { margin:0; height:100vh; height:100dvh; min-height:18rem; display:flex; flex-direction:column; color:var(--ink); background:var(--page); font:1rem/1.45 var(--sans); }
+body { margin:0; height:100vh; height:100dvh; min-height:18rem; display:flex; flex-direction:column; color:var(--ink); font:1rem/1.45 var(--sans);
+  background-color:var(--page);
+  background-image:linear-gradient(180deg,var(--shelf-top),var(--shelf-base) 32%),url('./library-shelves.webp');
+  background-size:cover;
+  background-position:center;
+  background-repeat:no-repeat;
+}
 h1,h2,h3,p { margin:0; }
 h1,h2,h3 { line-height:1.12; }
 h1,h2,.brand,.sample-body h3 { font-family:var(--display); font-weight:500; letter-spacing:-.05em; }
@@ -201,6 +211,7 @@ summary { font-weight:600; font-size:.9rem; padding:.65rem 0; min-height:44px; }
 .issues { padding-left:1.15rem; }
 .ctext { width:100%; white-space:pre-wrap; padding:.7rem; background:var(--soft); border-radius:.65rem; }
 @media (max-width:640px) {
+  body { background-position:32% center; }
   .masthead { padding:.75rem 1rem 0; }
   .brand { font-size:1.5rem; }
   #themes { inset:3.9rem 1rem auto auto; }
@@ -276,4 +287,8 @@ summary { font-weight:600; font-size:.9rem; padding:.65rem 0; min-height:44px; }
 .primary[aria-busy="true"]::after { content:''; width:.8rem; height:.8rem; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; }
 @media (prefers-reduced-transparency:reduce) {
   .work-card,.dock,.glass-button,dialog,#themes { background:var(--surface); -webkit-backdrop-filter:none; backdrop-filter:none; }
+}
+
+@media (forced-colors:active) {
+  body { background-image:none; }
 }
